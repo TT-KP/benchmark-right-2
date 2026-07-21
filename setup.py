@@ -36,8 +36,14 @@ def read_requirements(file_path: str):
 requirements = read_requirements("requirements.txt")
 here = path.abspath(path.dirname(__file__))
 
-with open(path.join(here, "README.md"), encoding="utf-8") as readme:
-    long_description = readme.read()
+# README is intentionally NOT committed to the public repo (see .gitignore). Fall back
+# to a short description so `pip install -e .` works from a fresh clone without it.
+_readme_path = path.join(here, "README.md")
+if path.exists(_readme_path):
+    with open(_readme_path, encoding="utf-8") as readme:
+        long_description = readme.read()
+else:
+    long_description = "Poker44 miner - poker bot detection subnet (Bittensor)."
 
 with codecs.open(
     os.path.join(here, "poker44/__init__.py"), encoding="utf-8"

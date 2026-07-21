@@ -210,3 +210,53 @@ _ALL_V3_FEATURE_NAMES = sorted(
 # predict_proba spread. This is the EXACT column order the committed
 # model.joblib was trained on (v5_sani C2) — do NOT reorder or regenerate.
 FEATURE_NAMES = ["action_count_max", "action_count_mean", "action_count_min", "action_count_q10", "action_count_q50", "action_count_q90", "action_count_std", "action_entropy_max", "action_entropy_mean", "action_entropy_min", "action_entropy_q10", "action_entropy_q50", "action_entropy_q90", "action_entropy_std", "action_run_max_max", "action_run_max_mean", "action_run_max_min", "action_run_max_q10", "action_run_max_q50", "action_run_max_q90", "action_run_max_std", "actor_entropy_max", "actor_entropy_mean", "actor_entropy_min", "actor_entropy_q10", "actor_entropy_q50", "actor_entropy_q90", "actor_entropy_std", "actor_run_max_max", "actor_run_max_mean", "actor_run_max_min", "actor_run_max_q10", "actor_run_max_q50", "actor_run_max_q90", "actor_run_max_std", "actor_switch_rate_max", "actor_switch_rate_mean", "actor_switch_rate_min", "actor_switch_rate_q10", "actor_switch_rate_q50", "actor_switch_rate_q90", "actor_switch_rate_std", "aggr_sh_max", "aggr_sh_mean", "aggr_sh_min", "aggr_sh_q10", "aggr_sh_q50", "aggr_sh_q90", "aggr_sh_std", "bet_sh_max", "bet_sh_mean", "bet_sh_min", "bet_sh_q10", "bet_sh_q50", "bet_sh_q90", "bet_sh_std", "call_sh_max", "call_sh_mean", "call_sh_min", "call_sh_q10", "call_sh_q50", "call_sh_q90", "call_sh_std", "call_to_sh_max", "call_to_sh_mean", "call_to_sh_min", "call_to_sh_q10", "call_to_sh_q50", "call_to_sh_q90", "call_to_sh_std", "check_sh_max", "check_sh_mean", "check_sh_min", "check_sh_q10", "check_sh_q50", "check_sh_q90", "check_sh_std", "fold_sh_max", "fold_sh_mean", "fold_sh_min", "fold_sh_q10", "fold_sh_q50", "fold_sh_q90", "fold_sh_std", "hand_count", "high_actor_entropy_rate", "long_action_hand_rate", "low_action_entropy_rate", "nonzero_amt_sh_max", "nonzero_amt_sh_mean", "nonzero_amt_sh_min", "nonzero_amt_sh_q10", "nonzero_amt_sh_q50", "nonzero_amt_sh_q90", "nonzero_amt_sh_std", "passive_sh_max", "passive_sh_mean", "passive_sh_min", "passive_sh_q10", "passive_sh_q50", "passive_sh_q90", "passive_sh_std", "player_count_max", "player_count_mean", "player_count_min", "player_count_q10", "player_count_q50", "player_count_q90", "player_count_std", "postflop_sh_max", "postflop_sh_mean", "postflop_sh_min", "postflop_sh_q10", "postflop_sh_q50", "postflop_sh_q90", "postflop_sh_std", "pot_monotonic_max", "pot_monotonic_mean", "pot_monotonic_min", "pot_monotonic_q10", "pot_monotonic_q50", "pot_monotonic_q90", "pot_monotonic_std", "preflop_sh_max", "preflop_sh_mean", "preflop_sh_min", "preflop_sh_q10", "preflop_sh_q50", "preflop_sh_q90", "preflop_sh_std", "raise_sh_max", "raise_sh_mean", "raise_sh_min", "raise_sh_q10", "raise_sh_q50", "raise_sh_q90", "raise_sh_std", "raise_to_sh_max", "raise_to_sh_mean", "raise_to_sh_min", "raise_to_sh_q10", "raise_to_sh_q50", "raise_to_sh_q90", "raise_to_sh_std", "seat_util_max", "seat_util_mean", "seat_util_min", "seat_util_q10", "seat_util_q50", "seat_util_q90", "seat_util_std", "sig_action_top_share", "sig_action_unique_share", "sig_actor_top_share", "sig_actor_unique_share", "sig_amtbucket_top_share", "sig_amtbucket_unique_share", "sig_street_top_share", "sig_street_unique_share", "street_count_max", "street_count_mean", "street_count_min", "street_count_q10", "street_count_q50", "street_count_q90", "street_count_std", "street_entropy_max", "street_entropy_mean", "street_entropy_min", "street_entropy_q10", "street_entropy_q50", "street_entropy_q90", "street_entropy_std", "unique_actor_sh_max", "unique_actor_sh_mean", "unique_actor_sh_min", "unique_actor_sh_q10", "unique_actor_sh_q50", "unique_actor_sh_q90", "unique_actor_sh_std"]
+
+
+# ---------------------------------------------------------------------------
+# Variant-B extension: distinct chunk-level behavioural features appended to the
+# shared sanitization-invariant base vocabulary (only uses fields present in the
+# validator-sanitized payload). The served model.joblib is trained on exactly
+# FEATURE_NAMES below, in this order.
+def _acts(h):
+    return [a for a in (h.get("actions") or []) if isinstance(a, dict)]
+
+
+def _extra_features(chunk):
+    bcr=[]; growth=[]; preflop_end=0; ginis=[]; buckets=[]; n=len(chunk) or 1
+    for h in chunk:
+        acts=_acts(h)
+        b=sum(1 for a in acts if str(a.get("action_type") or "").lower() in ("bet","raise"))
+        c=sum(1 for a in acts if str(a.get("action_type") or "").lower() in ("call","check"))
+        bcr.append(_div(b, c+1.0))
+        pots_b=[max(0.0,_div(_f(a.get("pot_before")),BB)) for a in acts]
+        pots_a=[max(0.0,_div(_f(a.get("pot_after")),BB)) for a in acts]
+        if pots_a and pots_b:
+            growth.append(_div(max(pots_a)-min(pots_b), len(acts)))
+        post=sum(1 for a in acts if str(a.get("street") or "").lower() not in ("","preflop"))
+        if post==0: preflop_end+=1
+        cnt=Counter(_i(a.get("actor_seat"),0) for a in acts if _i(a.get("actor_seat"),0)>0)
+        vals=sorted(cnt.values())
+        if vals:
+            tot=sum(vals); cum=sum((i+1)*v for i,v in enumerate(vals))
+            ginis.append((2.0*cum)/(len(vals)*tot+1e-9) - (len(vals)+1.0)/len(vals))
+        for a in acts: buckets.append(_amt_bucket(max(0.0,_f(a.get("normalized_amount_bb")))))
+    return [
+        ("b_bet_call_ratio_mean", _mean(bcr)),
+        ("b_pot_growth_rate_mean", _mean(growth)),
+        ("b_preflop_end_rate",     _div(preflop_end, n)),
+        ("b_amt_bucket_entropy",   _entropy(buckets)),
+        ("b_actor_gini_mean",      _mean(ginis)),
+    ]
+
+_BASE_FEATURE_NAMES = list(FEATURE_NAMES)
+_base_chunk_features = chunk_features
+
+
+def chunk_features(chunk):  # noqa: F811  (override: base features + variant-B extras)
+    feats = _base_chunk_features(chunk)
+    for _name, _val in _extra_features(chunk):
+        feats[_name] = _val
+    return feats
+
+
+FEATURE_NAMES = _BASE_FEATURE_NAMES + ['b_bet_call_ratio_mean', 'b_pot_growth_rate_mean', 'b_preflop_end_rate', 'b_amt_bucket_entropy', 'b_actor_gini_mean']

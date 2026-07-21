@@ -1,12 +1,16 @@
-"""Poker44 miner shim.
+"""Poker44 miner shim -- variant B (poker-histblend-b1).
 
-Keep this file thin. Your actual bot-detection logic lives in `poker44_model/`
-so that upstream updates to this reference file merge cleanly. The validator
-scores one risk value per chunk returned by `poker44_model.score_chunk`.
+Keep this file thin. The bot-detection logic lives in `poker44_model/`. The validator
+scores one risk value per chunk returned by `poker44_model.score_batch`.
+
+Manifest transparency: `implementation_sha256` hashes only the SERVED CODE (this file plus
+the poker44_model/*.py pipeline), so anyone cloning the public repo at the served commit can
+reproduce it exactly. The trained weights (poker44_model/model.joblib) are NOT committed --
+they are attested separately by `artifact_sha256` (and, if you host the file, POKER44_MODEL_ARTIFACT_URL),
+so the served model's integrity is verifiable without publishing the artifact itself.
 """
 
-# from __future__ import annotations
-
+import hashlib
 import time
 from pathlib import Path
 from typing import Tuple
@@ -24,45 +28,56 @@ from poker44_model import score_batch
 from poker44_model.capture import save_capture
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 class Miner(BaseMinerNeuron):
-    """Poker44 miner that delegates scoring to the participant-owned model."""
+    """Poker44 miner (variant B) that delegates scoring to the participant-owned model."""
 
     def __init__(self, config=None):
         super(Miner, self).__init__(config=config)
-        bt.logging.info("🤖 Poker44 Miner started")
+        bt.logging.info("🤖 Poker44 Miner started (variant B / poker-histblend-b1)")
         repo_root = Path(__file__).resolve().parents[1]
-        # Hash EVERY file that backs the served model so implementation_sha256
-        # actually reflects the running code. Add new model files here.
+        # implementation_sha256 hashes the SERVED CODE ONLY (reproducible from the public
+        # repo). model.joblib is intentionally excluded and attested via artifact_sha256.
         implementation_files = [
             Path(__file__).resolve(),
             repo_root / "poker44_model" / "__init__.py",
             repo_root / "poker44_model" / "detector.py",
             repo_root / "poker44_model" / "features.py",
-            repo_root / "poker44_model" / "model.joblib",
             repo_root / "poker44_model" / "capture.py",
         ]
-        # Identity defaults below are overridden by POKER44_MODEL_* env vars
-        # (see miner.env.example). repo_url is intentionally left blank so a
-        # missing config fails loudly (opaque) instead of silently pointing at
-        # the upstream reference repo.
+        model_path = repo_root / "poker44_model" / "model.joblib"
+        artifact_sha256 = _sha256_file(model_path) if model_path.exists() else ""
+
+        # Identity defaults below are overridden by POKER44_MODEL_* env vars (see
+        # miner.env.example / .env). repo_url is intentionally blank so a missing config
+        # fails loudly (opaque) instead of silently pointing at the upstream reference repo.
         self.model_manifest = build_local_model_manifest(
             repo_root=repo_root,
             implementation_files=implementation_files,
             defaults={
-                "model_name": "poker86-ens2",
-                "model_version": "6",
-                "framework": "lightgbm+sklearn-ensemble",
+                "model_name": "poker-histblend-b1",
+                "model_version": "1",
+                "framework": "histgbm+extratrees+lightgbm-stack",
                 "license": "MIT",
                 "repo_url": "",
-                "notes": "Rank-fused ensemble (stacked GBDT + sign-stable monotone LGBM + PCA->MLP) over 180 sanitization-invariant behavioral features (poker44_model/); strictly-monotone reward-fit decision layer, deterministic top-10% crossing, no isotonic calibration.",
+                "artifact_sha256": artifact_sha256,
+                "notes": "Rank-fused ensemble anchored on a HistGradientBoosting+ExtraTrees+LightGBM stack, plus monotone LightGBM and PCA->MLP bags; tail-power weighted-mean rank fusion (0.44/0.16/0.40); strictly-monotone FPR-capped reward-fit decision layer, no isotonic.",
                 "open_source": True,
                 "inference_mode": "remote",
                 "training_data_statement": (
-                    "Set POKER44_MODEL_TRAINING_DATA_STATEMENT to describe your training data."
+                    "Trained on the public Poker44 benchmark (api.poker44.net/api/v1/benchmark) "
+                    "sanitized chunk payloads across released source dates; sanitization-invariant "
+                    "behavioral features only."
                 ),
-                "training_data_sources": ["none"],
+                "training_data_sources": ["poker44-public-benchmark"],
                 "private_data_attestation": (
-                    "Set POKER44_MODEL_PRIVATE_DATA_ATTESTATION. "
                     "This miner does not train on validator-only evaluation data."
                 ),
             },
@@ -88,6 +103,8 @@ class Miner(BaseMinerNeuron):
         )
         bt.logging.info(
             f"Manifest digest={self.manifest_digest} "
+            f"impl_sha256={self.model_manifest.get('implementation_sha256', '')[:16]} "
+            f"artifact_sha256={self.model_manifest.get('artifact_sha256', '')[:16]} "
             f"inference_mode={self.model_manifest.get('inference_mode', '')}"
         )
         if not self.model_manifest.get("repo_url"):

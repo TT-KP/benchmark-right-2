@@ -223,3 +223,36 @@ poker44_model/captures/
 _bench_cache.npz
 *_cache.npz
 _train.log
+
+# ===================================================================
+# Poker44 fork push policy: publish the CORE TECH (neurons/, miner.py,
+# poker44/ package, poker44_model/*.py) so the served implementation is
+# public and manifest-verifiable; withhold the trained model artifact,
+# training data, and human-readable descriptions.
+# ===================================================================
+# Trained model / weights: NOT committed. Integrity is attested in the
+# served manifest via artifact_sha256 (and optional POKER44_MODEL_ARTIFACT_URL).
+poker44_model/model.joblib
+*.joblib
+*.pkl
+*.npz
+*.pt
+*.onnx
+model/
+models/
+artifact/
+artifacts/
+checkpoints/
+# Training data / benchmark caches / know-how data files
+training/
+train_data/
+hands_generator/human_hands/
+hands_generator/bot_hands/
+*.parquet
+# Human-readable descriptions / readme prose (code stays public; prose does not)
+README.md
+readme.md
+SYNC.md
+MANIFEST_REFRESH.md
+docs/
+
