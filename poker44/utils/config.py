@@ -190,4 +190,21 @@ def check_config(cls, config: "bt.Config"):
 def config(cls) -> bt.Config:
     parser = argparse.ArgumentParser()
     cls.add_args(parser)
-    return bt.Config(parser=parser)
+    # bittensor >=10 changed bt.Config(parser=...) so it nests only bittensor's own
+    # sections (axon/subtensor/wallet/logging) and drops this module's custom args
+    # (netuid, neuron.*, blacklist.*, wandb.*), leaving config.neuron == None.
+    # Overlay the parsed args as a nested tree so config.neuron.* etc. exist.
+    cfg = bt.Config(parser=parser)
+    parsed, _ = parser.parse_known_args()
+    for key, value in vars(parsed).items():
+        parts = key.split(".")
+        node = cfg
+        for part in parts[:-1]:
+            sub = node.get(part)
+            if not isinstance(sub, bt.Config):
+                sub = bt.Config()
+                node[part] = sub
+            node = sub
+        if parts[-1] not in node:
+            node[parts[-1]] = value
+    return cfg
